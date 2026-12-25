@@ -1,0 +1,29 @@
+name: Sync files (one-shot)
+on:
+  workflow_dispatch:
+    inputs:
+      payload:
+        description: 'base64 tar.gz payload'
+        required: true
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply payload
+        env:
+          PAYLOAD: ${{ github.event.inputs.payload }}
+        run: |
+          set -e
+          printf '%s' "$PAYLOAD" | base64 -d > /tmp/payload.tgz
+          tar -xzf /tmp/payload.tgz -C .
+          rm -f .github/workflows/sync-files.yml
+          git config user.name "Freebuff"
+          git config user.email "noreply@freebuff.com"
+          git add -A
+          git commit -m "AI: streaming, background creation, health check, NVIDIA Nemotron default"
+          git push origin HEAD:main
