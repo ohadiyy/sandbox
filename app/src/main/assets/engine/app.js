@@ -11,8 +11,8 @@
   var BG = [9, 9, 11];
   var STEP_MS = 1000 / 60;
   var DEFAULT_SETTINGS = {
-    baseUrl: 'https://api.openai.com/v1',
-    model: 'gpt-4o-mini',
+    baseUrl: 'https://integrate.api.nvidia.com/v1',
+    model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
     hasKey: false,
     grid: 'medium',
     gravity: 'down'
@@ -39,6 +39,7 @@
         },
         requestAi: function (o) { native.requestAi(JSON.stringify(o)); },
         cancelAi: function (id) { try { native.cancelAi(id); } catch (e) {} },
+        testAi: function (o) { native.testAi(JSON.stringify(o)); },
         loadCreations: function () {
           try { return JSON.parse(native.loadCreations() || '[]'); } catch (e) { return []; }
         },
@@ -93,6 +94,13 @@
         }, 120);
       },
       cancelAi: function () {},
+      testAi: function (o) {
+        setTimeout(function () {
+          if (window.__aiTestEvent) {
+            window.__aiTestEvent(JSON.stringify({ ok: false, error: 'בדיקת חיים פועלת רק באפליקציית Android. זהו מצב תצוגה בדפדפן.' }));
+          }
+        }, 80);
+      },
       loadCreations: function () {
         try { return JSON.parse(LS.getItem(CR) || '[]'); } catch (e) { return []; }
       },
@@ -167,6 +175,7 @@
   var creations = {}; // key -> {cand, simId, fn}
   var activeCreationKey = null;
   var aiState = null;
+  var aiLastFailure = null;
   var brokenKey = null;
   var brokenError = '';
   var toastTimer = null;
@@ -610,9 +619,12 @@
     }
     var ai = document.createElement('button');
     ai.id = 'aiBtn';
-    ai.textContent = '✦ + AI';
-    ai.title = 'צור אלמנט חדש עם AI';
-    ai.addEventListener('click', function () { openAiCreate(); });
+    ai.textContent = aiState ? '✦ מייצר…' : '✦ + AI';
+    ai.title = aiState ? 'יצירה רצה ברקע — לחץ לצפייה' : 'צור אלמנט חדש עם AI';
+    ai.addEventListener('click', function () {
+      if (aiState) reopenAiProgress();
+      else openAiCreate();
+    });
     catRow.appendChild(ai);
   }
 
@@ -649,11 +661,46 @@
     return b;
   }
 
+  function makeJobTile() {
+    var b = document.createElement('button');
+    b.className = 'elBtn elPending';
+    b.id = 'aiPendingTile';
+    b.title = 'היצירה רצה ברקע — לחץ לצפייה בפירוט';
+    var sp = document.createElement('span');
+    sp.className = 'spinner sm';
+    b.appendChild(sp);
+    var lb = document.createElement('span');
+    lb.className = 'elLabel';
+    lb.textContent = aiState.mode === 'create' ? 'יוצר…' : aiState.mode === 'improve' ? 'משפר…' : 'מתקן…';
+    b.appendChild(lb);
+    b.addEventListener('click', function () { reopenAiProgress(); });
+    return b;
+  }
+
+  function makeFailedTile() {
+    var b = document.createElement('button');
+    b.className = 'elBtn elFailed';
+    b.id = 'aiFailedTile';
+    b.title = 'היצירה נכשלה — לחץ לפרטים';
+    var ic = document.createElement('span');
+    ic.className = 'elIcon';
+    ic.textContent = '⚠';
+    b.appendChild(ic);
+    var lb = document.createElement('span');
+    lb.className = 'elLabel';
+    lb.textContent = 'נכשל';
+    b.appendChild(lb);
+    b.addEventListener('click', function () { openAiFailureDialog(); });
+    return b;
+  }
+
   function renderElementRow() {
     elRow.innerHTML = '';
     if (category === 'creations') {
+      if (aiState) elRow.appendChild(makeJobTile());
+      if (aiLastFailure) elRow.appendChild(makeFailedTile());
       var keys = Object.keys(creations);
-      if (!keys.length) {
+      if (!keys.length && !aiState && !aiLastFailure) {
         var empty = document.createElement('div');
         empty.className = 'elEmpty';
         empty.textContent = 'אין עדיין אלמנטים של AI. לחץ על "✦ + AI" כדי ליצור אחד.';
@@ -704,7 +751,8 @@
   }
 
   /* ---------------- modals ---------------- */
-  function openOverlay(build) {
+  function openOverlay(build, opts) {
+    var dismissOnBackdrop = !opts || opts.dismissOnBackdrop !== false;
     var ov = document.createElement('div');
     ov.className = 'overlay';
     var dlg = document.createElement('div');
@@ -716,7 +764,7 @@
       closed = true;
       if (ov.parentNode) ov.parentNode.removeChild(ov);
     }
-    ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
+    ov.addEventListener('click', function (e) { if (dismissOnBackdrop && e.target === ov) close(); });
     modalRoot.appendChild(ov);
     build(dlg, close);
     return { close: close, dialog: dlg };
@@ -727,9 +775,10 @@
       dlg.innerHTML =
         '<h2>⚙ הגדרות</h2>' +
         (hint ? '<p class="hint" style="color:#fca5a5">' + escapeHtml(hint) + '</p>' : '') +
+        '<p class="hint">ברירת המחדל: NVIDIA Nemotron 3.5 Super (Base URL: https://integrate.api.nvidia.com/v1, Model: nvidia/nemotron-3.5-super-vl-120b-a12b). אפשר להזין כל ספק שתואם OpenAI.</p>' +
         '<p class="hint">מפתח ה-API נשמר מוצפן ב-Android Keystore במכשיר. הוא לא נשלח לשום מקום מלבד ספק ה-AI שהוגדר כאן.</p>' +
-        '<div class="field"><label>Base URL (תואם OpenAI)</label><input type="text" id="setBase" dir="ltr" placeholder="https://api.openai.com/v1"></div>' +
-        '<div class="field"><label>Model</label><input type="text" id="setModel" dir="ltr" placeholder="gpt-4o-mini"></div>' +
+        '<div class="field"><label>Base URL (תואם OpenAI)</label><input type="text" id="setBase" dir="ltr" placeholder="https://integrate.api.nvidia.com/v1"></div>' +
+        '<div class="field"><label>Model</label><input type="text" id="setModel" dir="ltr" placeholder="nvidia/nemotron-3.5-super-vl-120b-a12b"></div>' +
         '<div class="field"><label>API Key ' + (settings.hasKey ? '(שמור — השאר ריק כדי לא לשנות)' : '') + '</label><input type="password" id="setKey" dir="ltr" autocomplete="off" placeholder="' + (settings.hasKey ? '•••••••• (שמור)' : 'sk-...') + '"></div>' +
         '<div class="field row2">' +
         '  <div><label>גודל תאים (רשת)</label><select id="setGrid">' +
@@ -742,8 +791,10 @@
         '  </select></div>' +
         '</div>' +
         '<div id="setErr" class="dialogErr hidden"></div>' +
+        '<div id="setTestResult" class="dialogResult hidden"></div>' +
         '<div class="dialogActions">' +
         '  <button class="btn primary" id="setSave">שמור</button>' +
+        '  <button class="btn" id="setTest">בדיקת חיים</button>' +
         '  <button class="btn" id="setCancel">ביטול</button>' +
         '</div>';
       $('setBase').value = settings.baseUrl || '';
@@ -751,6 +802,24 @@
       $('setGrid').value = settings.grid || 'medium';
       $('setGravity').value = settings.gravity || 'down';
       $('setCancel').addEventListener('click', close);
+      $('setTest').addEventListener('click', function () {
+        var out = $('setTestResult');
+        if (!out) return;
+        out.className = 'dialogResult';
+        out.textContent = 'שולח "היי" למודל ובודק אם הוא עונה...';
+        $('setTest').disabled = true;
+        try {
+          bridge.testAi({
+            baseUrl: $('setBase').value.trim() || DEFAULT_SETTINGS.baseUrl,
+            model: $('setModel').value.trim() || DEFAULT_SETTINGS.model,
+            apiKey: $('setKey').value
+          });
+        } catch (e) {
+          out.className = 'dialogResult err';
+          out.textContent = 'שגיאה: ' + (e.message || e);
+          $('setTest').disabled = false;
+        }
+      });
       $('setSave').addEventListener('click', function () {
         var payload = {
           baseUrl: $('setBase').value.trim() || DEFAULT_SETTINGS.baseUrl,
@@ -779,6 +848,23 @@
     });
   }
 
+  window.__aiTestEvent = function (jsonStr) {
+    var ev;
+    try { ev = typeof jsonStr === 'string' ? JSON.parse(jsonStr) : jsonStr; } catch (e) { return; }
+    var btn = $('setTest');
+    if (btn) btn.disabled = false;
+    var out = $('setTestResult');
+    if (!out || !ev) return;
+    if (ev.ok) {
+      var secs = ev.ms ? (ev.ms / 1000).toFixed(1) + ' שניות' : '...';
+      out.className = 'dialogResult ok';
+      out.textContent = 'החיבור עובד. המודל ענה תוך ' + secs + ': ' + (ev.reply || 'OK');
+    } else {
+      out.className = 'dialogResult err';
+      out.textContent = 'החיבור נכשל: ' + (ev.error || 'שגיאה לא ידועה');
+    }
+  };
+
   /* ---------------- AI dialog ---------------- */
   function aiOverlay(dlg, close) { return { dlg: dlg, close: close }; }
 
@@ -791,6 +877,7 @@
   }
 
   function openAiCreate() {
+    if (aiState) { reopenAiProgress(); return; }
     if (!hasKeyFresh()) {
       openSettings('כדי ליצור אלמנטים עם AI, הגדר קודם API Key.');
       return;
@@ -881,18 +968,51 @@
     });
   }
 
+  function aiModeTitle(mode) {
+    return mode === 'create' ? 'יוצר אלמנט עם AI' : mode === 'improve' ? 'משפר אלמנט עם AI' : 'מתקן אלמנט עם AI';
+  }
+
   function renderAiProgress(dlg, close) {
     var st = aiState;
     dlg.innerHTML =
-      '<h2><span class="spark">✦</span> ' + (st.mode === 'create' ? 'יוצר אלמנט עם AI' : st.mode === 'improve' ? 'משפר אלמנט עם AI' : 'מתקן אלמנט עם AI') + '</h2>' +
-      '<div class="phaseBox"><div class="spinner"></div><div><div id="phaseText"></div><div class="phaseSub">עדיפות לאיכות ועומק פיזיקלי — זה עשוי לקחת 10–20 שניות.</div></div></div>' +
+      '<h2><span class="spark">✦</span> ' + aiModeTitle(st.mode) + '</h2>' +
+      '<div class="phaseBox"><div class="spinner"></div><div><div id="phaseText"></div><div class="phaseSub">אפשר להמשיך לשחק: היצירה רצה ברקע ותופיע בקטגוריית Creations. אין הגבלת זמן; הבקשה תופסק רק אם המודל לא שולח שום פלט במשך 2 דקות.</div></div></div>' +
       (st.mode === 'create' && st.prompt ? '<div class="planBox">' + escapeHtml(st.prompt) + '</div>' : '') +
-      '<div class="dialogActions"><button class="btn" id="aiAbort">ביטול</button></div>';
+      '<div id="aiThinkWrap" class="aiLogWrap hidden"><div class="aiLogTitle">מה המודל חושב</div><div id="aiThink" class="aiLog"></div></div>' +
+      '<div id="aiCodeWrap" class="aiLogWrap hidden"><div class="aiLogTitle">מה המודל כותב</div><div id="aiCode" class="aiLog code" dir="ltr"></div></div>' +
+      '<div class="dialogActions">' +
+      '  <button class="btn" id="aiBg">המשך לשחק (רקע)</button>' +
+      '  <button class="btn danger" id="aiAbort">בטל יצירה</button>' +
+      '</div>';
     setPhaseText(st.phase || 'מתכנן התנהגות...');
+    updateAiLogs();
     $('aiAbort').addEventListener('click', function () {
       cancelAi();
-      close();
     });
+    $('aiBg').addEventListener('click', function () {
+      if (aiState) aiState.background = true;
+      if (aiOverlayObj) { try { aiOverlayObj.close(); } catch (e) {} aiOverlayObj = null; }
+      toast('היצירה ממשיכה ברקע — היא מופיעה בטאב Creations');
+      renderCatRow();
+      if (category === 'creations') renderElementRow();
+    });
+  }
+
+  function updateAiLogs() {
+    var st = aiState;
+    if (!st) return;
+    var tw = $('aiThinkWrap'), th = $('aiThink');
+    if (tw && th && st.thinking) {
+      th.textContent = st.thinking;
+      tw.classList.remove('hidden');
+      th.scrollTop = th.scrollHeight;
+    }
+    var cw = $('aiCodeWrap'), cd = $('aiCode');
+    if (cw && cd && st.coding) {
+      cd.textContent = st.coding;
+      cw.classList.remove('hidden');
+      cd.scrollTop = cd.scrollHeight;
+    }
   }
 
   function setPhaseText(text) {
@@ -903,8 +1023,20 @@
 
   var aiOverlayObj = null;
 
+  function reopenAiProgress() {
+    if (!aiState) return;
+    if (aiOverlayObj) { try { aiOverlayObj.close(); } catch (e) {} }
+    aiState.background = false;
+    aiOverlayObj = openOverlay(function (dlg, close) {
+      renderAiProgress(dlg, close);
+    }, { dismissOnBackdrop: false });
+    renderCatRow();
+    if (category === 'creations') renderElementRow();
+  }
+
   function startAiRequest(opts) {
     var requestId = 'ai_' + Date.now() + '_' + Math.floor(Math.random() * 10000);
+    aiLastFailure = null;
     aiState = {
       requestId: requestId,
       mode: opts.mode || 'create',
@@ -914,12 +1046,17 @@
       targetKey: opts.targetKey || null,
       attempts: 0,
       phase: 'מתכנן התנהגות...',
-      cancelled: false
+      cancelled: false,
+      background: false,
+      thinking: '',
+      coding: ''
     };
     if (aiOverlayObj) { try { aiOverlayObj.close(); } catch (e) {} }
     aiOverlayObj = openOverlay(function (dlg, close) {
       renderAiProgress(dlg, close);
-    });
+    }, { dismissOnBackdrop: false });
+    renderCatRow();
+    if (category === 'creations') renderElementRow();
     bridge.requestAi({
       requestId: requestId,
       mode: aiState.mode,
@@ -931,10 +1068,13 @@
 
   function cancelAi() {
     if (!aiState) return;
-    aiState.cancelled = true;
-    bridge.cancelAi(aiState.requestId);
+    var st = aiState;
+    st.cancelled = true;
+    bridge.cancelAi(st.requestId);
     aiState = null;
     if (aiOverlayObj) { try { aiOverlayObj.close(); } catch (e) {} aiOverlayObj = null; }
+    renderCatRow();
+    if (category === 'creations') renderElementRow();
     toast('היצירה בוטלה');
   }
 
@@ -945,8 +1085,36 @@
       '<div class="dialogActions"><button class="btn primary" id="aiErrClose">סגור</button></div>';
     $('aiErrClose').addEventListener('click', function () {
       aiState = null;
+      aiLastFailure = null;
       aiOverlayObj = null;
       close();
+      renderCatRow();
+      if (category === 'creations') renderElementRow();
+    });
+  }
+
+  function failAi(message) {
+    if (!aiState) return;
+    var st = aiState;
+    aiState = null;
+    aiLastFailure = { message: message || 'שגיאה לא ידועה', prompt: st.prompt || '', mode: st.mode || 'create' };
+    var ov = aiOverlayObj;
+    aiOverlayObj = null;
+    if (!ov) {
+      toast('היצירה נכשלה — פרטים בכרטיס האדום בקטגוריית Creations', 4200);
+    } else {
+      aiShowError(ov.dialog, ov.close, message);
+    }
+    renderCatRow();
+    if (category === 'creations') renderElementRow();
+  }
+
+  function openAiFailureDialog() {
+    if (!aiLastFailure) return;
+    if (aiOverlayObj) { try { aiOverlayObj.close(); } catch (e) {} aiOverlayObj = null; }
+    var failure = aiLastFailure;
+    aiOverlayObj = openOverlay(function (dlg, close) {
+      aiShowError(dlg, close, failure.message);
     });
   }
 
@@ -960,13 +1128,27 @@
       if (ev.phase) setPhaseText(ev.phase);
       return;
     }
+    if (ev.type === 'activity') {
+      var st = aiState;
+      if (ev.kind === 'thinking') {
+        st.thinking = (st.thinking + (ev.text || '')).slice(-12000);
+        if (st.phase.indexOf('מתכנן') === 0) setPhaseText('חושב...');
+      } else if (ev.kind === 'coding') {
+        st.coding = (st.coding + (ev.text || '')).slice(-20000);
+        setPhaseText('כותב פיזיקה ואייקון...');
+      }
+      updateAiLogs();
+      return;
+    }
     if (ev.type === 'error') {
-      if (aiOverlayObj) aiShowError(aiOverlayObj.dialog, aiOverlayObj.close, ev.message || 'שגיאת AI');
+      failAi(ev.message || 'שגיאת AI');
       return;
     }
     if (ev.type === 'cancelled') {
       aiState = null;
-      if (aiOverlayObj) { try { aiOverlayObj.close(); } catch (e) {} aiOverlayObj = null; }
+      aiOverlayObj = null;
+      renderCatRow();
+      if (category === 'creations') renderElementRow();
       return;
     }
     if (ev.type === 'result') {
@@ -1021,8 +1203,14 @@
       aiState.attempts++;
       aiState.lastCandidate = cand;
       aiState.lastError = error;
-      setPhaseText('מבצע תיקון אוטומטי... (ניסיון ' + aiState.attempts + ' מתוך 2)');
+      aiState.thinking = '';
+      aiState.coding = '';
+      aiState.phase = 'מבצע תיקון אוטומטי... (ניסיון ' + aiState.attempts + ' מתוך 2)';
       var st = aiState;
+      if (aiOverlayObj) {
+        setPhaseText(st.phase);
+        updateAiLogs();
+      }
       nextFrame(function () {
         if (!aiState || aiState !== st || aiState.cancelled) return;
         bridge.requestAi({
@@ -1035,15 +1223,15 @@
       });
       return;
     }
-    if (aiOverlayObj) {
-      aiShowError(aiOverlayObj.dialog, aiOverlayObj.close,
-        'האלמנט לא עבר בדיקת ניסוי גם לאחר 2 ניסיונות תיקון אוטומטי.\n\n' + (error || ''));
-    }
+    failAi('האלמנט לא עבר בדיקת ניסוי גם לאחר 2 ניסיונות תיקון אוטומטי.\n\n' + (error || ''));
   }
 
   function onCandidateReady(cand, dry) {
     var st = aiState;
     if (!st) return;
+    var bg = !!st.background || !aiOverlayObj;
+    aiState = null;
+    aiLastFailure = null;
     if (aiOverlayObj) { try { aiOverlayObj.close(); } catch (e) {} aiOverlayObj = null; }
 
     if (st.mode === 'create') {
@@ -1051,30 +1239,37 @@
       cand.id = cand.key;
       addCreationToSim(cand);
       persistCreation(cand);
-      category = 'creations';
-      renderCatRow();
-      renderElementRow();
-      selectCustom(cand.key);
-      toast('האלמנט "' + cand.name + '" נוצר והוזרק בזמן אמת (' + dry.ms + 'ms בדיקה)');
+      if (!bg) {
+        category = 'creations';
+        renderCatRow();
+        renderElementRow();
+        selectCustom(cand.key);
+        toast('האלמנט "' + cand.name + '" נוצר והוזרק בזמן אמת (' + dry.ms + 'ms בדיקה)');
+      } else {
+        renderCatRow();
+        renderElementRow();
+        toast('האלמנט "' + cand.name + '" נוצר! הוא ממתין בקטגוריית Creations', 4200);
+      }
     } else if (st.mode === 'improve') {
       cand.key = st.targetKey;
       cand.id = cand.key;
       updateCreation(cand);
+      renderCatRow();
       renderElementRow();
-      selectCustom(cand.key);
+      if (!bg) selectCustom(cand.key);
       toast('האלמנט "' + cand.name + '" שופר ועודכן');
     } else {
       // repair
       cand.key = st.targetKey;
       cand.id = cand.key;
       updateCreation(cand);
+      renderCatRow();
       if (category === 'creations') renderElementRow();
-      selectCustom(cand.key);
+      if (!bg) selectCustom(cand.key);
       brokenKey = null;
       brokenBanner.classList.add('hidden');
       toast('התיקון הוחל והאלמנט חזר לפעול');
     }
-    aiState = null;
   }
 
   /* ---------------- code editor ---------------- */
@@ -1335,6 +1530,16 @@
       paused: paused,
       settings: settings,
       aiActive: !!aiState,
+      aiFailure: aiLastFailure,
+      ai: aiState ? {
+        mode: aiState.mode,
+        phase: aiState.phase,
+        background: !!aiState.background,
+        thinking: aiState.thinking,
+        coding: aiState.coding,
+        prompt: aiState.prompt,
+        attempts: aiState.attempts
+      } : null,
       toolErase: toolErase,
       brush: brush
     };

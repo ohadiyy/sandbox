@@ -13,11 +13,32 @@ import javax.crypto.spec.GCMParameterSpec
 /**
  * Stores the AI API key encrypted with an AES/GCM key that lives in the Android Keystore.
  * Non-secret settings (base URL, model, grid size, gravity) live in plain SharedPreferences.
+ *
+ * Default provider: NVIDIA NIM (OpenAI-compatible) with Nemotron 3.5 Super.
+ * On the first start after this default changed, old OpenAI defaults are migrated once;
+ * any custom provider the user already saved is kept.
  */
 class SecretStore(context: Context) {
 
     private val prefs = context.applicationContext
         .getSharedPreferences("sandbox_prefs", Context.MODE_PRIVATE)
+
+    init {
+        migrateOldDefaultsOnce()
+    }
+
+    private fun migrateOldDefaultsOnce() {
+        try {
+            if (prefs.getBoolean(PREF_DEFAULTS_MIGRATED, false)) return
+            val e = prefs.edit()
+            val base = prefs.getString(PREF_BASE_URL, null)
+            if (base == null || base == LEGACY_BASE_URL) e.putString(PREF_BASE_URL, DEFAULT_BASE_URL)
+            val model = prefs.getString(PREF_MODEL, null)
+            if (model == null || model == LEGACY_MODEL) e.putString(PREF_MODEL, DEFAULT_MODEL)
+            e.putBoolean(PREF_DEFAULTS_MIGRATED, true).apply()
+        } catch (_: Exception) {
+        }
+    }
 
     private fun keyStore(): KeyStore {
         val ks = KeyStore.getInstance("AndroidKeyStore")
@@ -101,7 +122,12 @@ class SecretStore(context: Context) {
         private const val PREF_MODEL = "model"
         private const val PREF_GRID = "grid"
         private const val PREF_GRAVITY = "gravity"
-        const val DEFAULT_BASE_URL = "https://api.openai.com/v1"
-        const val DEFAULT_MODEL = "gpt-4o-mini"
+        private const val PREF_DEFAULTS_MIGRATED = "defaults_nvidia_v1"
+
+        private const val LEGACY_BASE_URL = "https://api.openai.com/v1"
+        private const val LEGACY_MODEL = "gpt-4o-mini"
+
+        const val DEFAULT_BASE_URL = "https://integrate.api.nvidia.com/v1"
+        const val DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
     }
 }

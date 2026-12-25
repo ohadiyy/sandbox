@@ -39,6 +39,7 @@ class EngineBridge(
 ) {
     private val aiClient = AiClient()
     private val aiExecutor = Executors.newSingleThreadExecutor()
+    private val aiPingExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val activeCalls = ConcurrentHashMap<String, Call>()
     private val cancelledIds = ConcurrentHashMap<String, Boolean>()
@@ -129,9 +130,30 @@ class EngineBridge(
                 activeCalls.remove(requestId)
                 return@execute
             }
-            val outcome: AiOutcome = aiClient.execute(call) {
-                cancelledIds.containsKey(requestId) || call.isCanceled()
+            // Batch streamed thinking/code chunks so the WebView is not flooded.
+            val thinkBuf = StringBuilder()
+            val codeBuf = StringBuilder()
+            var lastThinkEmit = 0L
+            var lastCodeEmit = 0L
+            fun flush(kind: String, force: Boolean) {
+                val now = System.currentTimeMillis()
+                val buf = if (kind == "thinking") thinkBuf else codeBuf
+                if (buf.isEmpty()) return
+                val last = if (kind == "thinking") lastThinkEmit else lastCodeEmit
+                if (!force && now - last < 250) return
+                val text = buf.toString()
+                buf.setLength(0)
+                if (kind == "thinking") lastThinkEmit = now else lastCodeEmit = now
+                emitActivity(requestId, kind, text)
             }
+            val outcome: AiOutcome = aiClient.executeStream(call, {
+                cancelledIds.containsKey(requestId) || call.isCanceled()
+            }) { kind, chunk ->
+                if (kind == "thinking") thinkBuf.append(chunk) else codeBuf.append(chunk)
+                flush(kind, false)
+            }
+            flush("thinking", true)
+            flush("coding", true)
             activeCalls.remove(requestId)
             when {
                 outcome.cancelled || cancelledIds.containsKey(requestId) -> {
@@ -143,6 +165,69 @@ class EngineBridge(
                     emitResult(requestId, outcome.content)
                 }
                 else -> emitError(requestId, outcome.error ?: "שגיאה לא ידועה ביצירת האלמנט")
+            }
+        }
+    }
+
+    /** Health check: sends a tiny "hi" request and reports the reply via window.__aiTestEvent. */
+    @JavascriptInterface
+    fun testAi(payload: String) {
+        val baseUrl: String
+        val model: String
+        val keyInput: String
+        try {
+            val o = JSONObject(payload)
+            baseUrl = o.optString("baseUrl", "").trim().ifEmpty { secrets.baseUrl }
+            model = o.optString("model", "").trim().ifEmpty { secrets.model }
+            keyInput = o.optString("apiKey", "").trim()
+        } catch (e: Exception) {
+            return
+        }
+        val apiKey = keyInput.ifBlank { secrets.getApiKey() }
+        if (apiKey.isNullOrBlank()) {
+            emitPing(JSONObject().apply {
+                put("ok", false)
+                put("error", "לא הוגדר API Key. הזן מפתח ולחץ שוב על בדיקת חיים.")
+            })
+            return
+        }
+        if (!baseUrl.startsWith("https://")) {
+            emitPing(JSONObject().apply {
+                put("ok", false)
+                put("error", "Base URL חייב להתחיל ב-https://")
+            })
+            return
+        }
+        aiPingExecutor.execute {
+            val started = System.currentTimeMillis()
+            val outcome = try {
+                val call = aiClient.newPingCall(baseUrl, model, apiKey)
+                aiClient.execute(call) { false }
+            } catch (e: Exception) {
+                AiOutcome(ok = false, error = "שגיאת רשת: ${e.message ?: e.javaClass.simpleName}")
+            }
+            val ms = System.currentTimeMillis() - started
+            val res = JSONObject().apply {
+                put("ms", ms)
+                put("model", model)
+                if (outcome.ok) {
+                    put("ok", true)
+                    put("reply", (outcome.content ?: "").trim().take(200))
+                } else {
+                    put("ok", false)
+                    put("error", outcome.error ?: "שגיאה לא ידועה")
+                }
+            }
+            emitPing(res)
+        }
+    }
+
+    private fun emitPing(result: JSONObject) {
+        val quoted = JSONObject.quote(result.toString())
+        mainHandler.post {
+            try {
+                webView.evaluateJavascript("window.__aiTestEvent && window.__aiTestEvent($quoted);", null)
+            } catch (_: Exception) {
             }
         }
     }
@@ -159,6 +244,15 @@ class EngineBridge(
             put("requestId", requestId)
             put("type", "phase")
             put("phase", phase)
+        })
+    }
+
+    private fun emitActivity(requestId: String, kind: String, text: String) {
+        dispatch(JSONObject().apply {
+            put("requestId", requestId)
+            put("type", "activity")
+            put("kind", kind)
+            put("text", text)
         })
     }
 
@@ -319,6 +413,7 @@ class EngineBridge(
         }
         activeCalls.clear()
         aiExecutor.shutdownNow()
+        aiPingExecutor.shutdownNow()
         aiClient.shutdown()
     }
 }

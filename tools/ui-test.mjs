@@ -66,12 +66,14 @@ const store = {
   apiKey: 'secret-key-123',
   creations: [],
   aiRequests: [],
+  aiTests: [],
   savedSettings: [],
   deleted: [],
   screenshots: [],
   cancelled: []
 };
 let aiHandler = null;
+let testHandler = null;
 window.AndroidBridge = {
   getSettings: () => JSON.stringify(store.settings),
   saveSettings: (json) => {
@@ -88,6 +90,11 @@ window.AndroidBridge = {
     if (aiHandler) aiHandler(o);
   },
   cancelAi: (id) => { store.cancelled.push(id); },
+  testAi: (json) => {
+    const o = JSON.parse(json);
+    store.aiTests.push(o);
+    if (testHandler) testHandler(o);
+  },
   loadCreations: () => JSON.stringify(store.creations),
   saveCreation: (json) => {
     const o = JSON.parse(json);
@@ -466,6 +473,90 @@ await testAsync('cancel sends cancelAi and ignores late result', async () => {
   window.__aiEvent(JSON.stringify({ requestId: reqId, type: 'result', json: JSON.stringify(goodHeater) }));
   await sleep(60);
   assert(!dbg().creations.custom_cancelled, 'late result was not ignored');
+});
+
+console.log('\n[UI 4b] Health check, live activity, background jobs');
+await testAsync('health check sends entered settings and shows reply or error', async () => {
+  click(document.getElementById('btnSettings'));
+  setInput(document.getElementById('setBase'), 'https://integrate.api.nvidia.com/v1');
+  setInput(document.getElementById('setModel'), 'nvidia/nemotron-3.5-super-vl-120b-a12b');
+  document.getElementById('setKey').value = 'nvapi-test';
+  click(document.getElementById('setTest'));
+  const req = store.aiTests[store.aiTests.length - 1];
+  assert(req && req.baseUrl === 'https://integrate.api.nvidia.com/v1' && req.model.startsWith('nvidia/nemotron'), 'testAi payload: ' + JSON.stringify(req));
+  assert(document.getElementById('setTest').disabled, 'test button not disabled while waiting');
+  window.__aiTestEvent(JSON.stringify({ ok: true, reply: 'OK', ms: 1500 }));
+  const out = document.getElementById('setTestResult');
+  assert(/עובד/.test(out.textContent) && /OK/.test(out.textContent), 'ok text: ' + out.textContent);
+  assert(!document.getElementById('setTest').disabled, 'test button not re-enabled');
+  click(document.getElementById('setTest'));
+  window.__aiTestEvent(JSON.stringify({ ok: false, error: 'HTTP 401 — bad key' }));
+  assert(/נכשל/.test(out.textContent) && /401/.test(out.textContent), 'err text: ' + out.textContent);
+  click(document.getElementById('setCancel'));
+});
+
+await testAsync('AI runs in background while playing, shows thinking/coding, and adds a pending tile', async () => {
+  const tabs = Array.from(document.querySelectorAll('.catTab'));
+  click(tabs.find((t) => t.textContent === 'Creations'));
+  const beforeSel = dbg().selected.key;
+  aiHandler = () => { /* hold the request */ };
+  click(document.getElementById('aiBtn'));
+  setInput(document.getElementById('aiPrompt'), 'מטאור בוער שנופל מהשמיים');
+  const before = store.aiRequests.length;
+  click(document.getElementById('aiGo'));
+  await sleep(20);
+  const req = store.aiRequests[before];
+  assert(req && req.mode === 'create', 'request missing');
+  window.__aiEvent(JSON.stringify({ requestId: req.requestId, type: 'activity', kind: 'thinking', text: 'אני חושב על מטאור...' }));
+  window.__aiEvent(JSON.stringify({ requestId: req.requestId, type: 'activity', kind: 'coding', text: '{"id":"custom_meteor"' }));
+  assert(document.getElementById('aiThink') && document.getElementById('aiThink').textContent.includes('מטאור'), 'thinking log missing');
+  assert(document.getElementById('aiCode').textContent.includes('custom_meteor'), 'coding log missing');
+  assert(document.getElementById('phaseText').textContent.includes('כותב'), 'phase not updated: ' + document.getElementById('phaseText').textContent);
+  click(document.getElementById('aiBg'));
+  assert(!document.querySelector('.overlay'), 'overlay still open after minimize');
+  assert(dbg().aiActive && dbg().ai.background, 'AI job not running in background');
+  assert(document.getElementById('aiPendingTile'), 'pending tile missing in Creations');
+  const frame0 = dbg().sim.frame;
+  pump(); pump(); pump();
+  assert(dbg().sim.frame > frame0, 'simulation did not run while AI pending');
+  click(document.getElementById('aiPendingTile'));
+  assert(document.querySelector('.overlay'), 'progress dialog did not reopen from tile');
+  assert(document.getElementById('aiThink').textContent.includes('מטאור'), 'activity log lost after reopen');
+  click(document.getElementById('aiBg'));
+  const meteor = Object.assign({}, goodHeater, {
+    id: 'custom_meteor', name: 'Meteor', nameHe: 'מטאור',
+    stepCode: "if (life === 0) { api.set(x, y + 1, 'fire'); api.set(x, y, 'empty'); }"
+  });
+  window.__aiEvent(JSON.stringify({ requestId: req.requestId, type: 'result', json: JSON.stringify(meteor) }));
+  await sleep(200);
+  assert(!dbg().aiActive, 'AI still active after background result');
+  assert(dbg().creations.custom_meteor, 'meteor not created');
+  assert(dbg().selected.key === beforeSel, 'selection changed in background: ' + dbg().selected.key);
+  assert(!document.getElementById('aiPendingTile'), 'pending tile not removed');
+  assert(buttons().find((b) => b.getAttribute('data-key') === 'custom_meteor'), 'meteor not shown in Creations');
+  assert(/Creations/.test(document.getElementById('toast').textContent), 'toast: ' + document.getElementById('toast').textContent);
+});
+
+await testAsync('background failure shows a failed tile without a modal over the game', async () => {
+  aiHandler = () => { /* hold */ };
+  click(document.getElementById('aiBtn'));
+  setInput(document.getElementById('aiPrompt'), 'אלמנט שנכשל ברקע');
+  const before = store.aiRequests.length;
+  click(document.getElementById('aiGo'));
+  await sleep(20);
+  const req = store.aiRequests[before];
+  click(document.getElementById('aiBg'));
+  window.__aiEvent(JSON.stringify({ requestId: req.requestId, type: 'error', message: 'המודל לא שלח שום פלט במשך 120 שניות' }));
+  assert(!dbg().aiActive, 'job not cleared on error');
+  assert(dbg().aiFailure && /120/.test(dbg().aiFailure.message), 'failure not stored');
+  assert(document.getElementById('aiFailedTile'), 'failed tile missing');
+  assert(!document.querySelector('.overlay'), 'error dialog should not pop over the game');
+  click(document.getElementById('aiFailedTile'));
+  const dlg = document.querySelector('.overlay .dialog');
+  assert(dlg && dlg.textContent.includes('120'), 'failure dialog missing message');
+  click(document.getElementById('aiErrClose'));
+  assert(!document.querySelector('.overlay'), 'dialog not closed');
+  assert(!dbg().aiFailure && !document.getElementById('aiFailedTile'), 'failed tile not cleared');
 });
 
 await testAsync('AI create: insufficient settings opens settings dialog instead', async () => {
