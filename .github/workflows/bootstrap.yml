@@ -1,0 +1,42 @@
+name: Bootstrap import
+
+on:
+  push:
+    paths:
+      - '.github/workflows/bootstrap.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Download source archive
+        run: |
+          set -euo pipefail
+          curl -fsSL -A 'Mozilla/5.0' --retry 3 -o /tmp/page.html 'https://tmpfiles.org/wzA7PltuZsXB/sandbox-src.tgz'
+          DL=$(grep -oE 'https://tmpfiles\.org/dl/[0-9a-z.]+/wzA7PltuZsXB/sandbox-src\.tgz' /tmp/page.html | head -1)
+          echo "Download URL: $DL"
+          test -n "$DL"
+          curl -fsSL -A 'Mozilla/5.0' --retry 3 -o /tmp/src.tgz "$DL"
+          file /tmp/src.tgz
+          ls -la /tmp/src.tgz
+          mkdir -p /tmp/src
+          tar -xzf /tmp/src.tgz -C /tmp/src
+          ls -la /tmp/src
+      - name: Import files and push
+        run: |
+          set -euo pipefail
+          cp -a /tmp/src/. ./
+          chmod +x gradlew
+          rm -f .github/workflows/bootstrap.yml
+          git config user.name 'sandbox-bootstrap'
+          git config user.email 'sandbox-bootstrap@users.noreply.github.com'
+          git add -A
+          git commit -m 'Import AI Falling Sand Sandbox (Kotlin shell + sandboxed JS engine + CI)' || true
+          git push origin HEAD:main
