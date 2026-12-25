@@ -9,7 +9,7 @@
 |---|---|
 | `MainActivity.kt` | מסך מלא לרוחב, WebView שנטען מ-`assets/engine`, חסימת ניווט ורשת ברמת WebView |
 | `web/EngineBridge.kt` | גשר JS בטוח: הגדרות, בקשת AI, שמירת Creations, צילום מסך |
-| `ai/AiClient.kt` | OkHttp ל-API תואם OpenAI (connect 15s, read/call 60s), פרומפט סכימה + plan/interactions/stepCode |
+| `ai/AiClient.kt` | OkHttp ל-API תואם OpenAI עם streaming (חושב/כותב בזמן אמת), ללא timeout כולל, watchdog 120s אם אין שום פלט, ברירת מחדל NVIDIA Nemotron 3.5 Super, פרומפט סכימה + דוגמאות מאומתות |
 | `security/SecretStore.kt` | מפתח API מוצפן AES/GCM במפתח Android Keystore |
 | `data/*.kt` | Room: שמירת כל אלמנטי ה-AI (`sandbox.db`) |
 | `assets/engine/elements.js` | 36 חומרי הבסיס + קטגוריות + צבעים |
@@ -61,9 +61,9 @@ node tools/test.mjs
 
 ## שימוש באפליקציה
 
-1. Settings → הזן Base URL, Model ו-API Key (תואם OpenAI, למשל OpenAI / OpenRouter / ספק מקומי תואם).
+1. Settings → ברירת המחדל היא NVIDIA Nemotron 3.5 Super (`https://integrate.api.nvidia.com/v1`). הזן API Key ולחץ "בדיקת חיים" כדי לוודא שהמודל עונה. אפשר להזין כל ספק שתואם OpenAI.
 2. בחר חומר מהסרגל התחתון וצייר על הלוח (מגע או S Pen).
-3. ✦ + AI → כתוב תיאור (למשל "פצצת אטום") → המתן לשלבים: תכנון → כתיבת פיזיקה ואייקון → Dry-Run → תיקון אוטומטי → האלמנט מופיע בטאב Creations.
+3. ✦ + AI → כתוב תיאור (למשל "פצצת אטום") → רואים בזמן אמת מה המודל חושב וכותב → Dry-Run → תיקון אוטומטי → האלמנט מופיע בטאב Creations. אפשר ללחוץ "המשך לשחק (רקע)" והיצירה ממשיכה בזמן המשחק (כרטיס "יוצר…" בטאב Creations).
 4. בחר אלמנט מ-Creations כדי לערוך קוד, לשפר עם AI, לשכפל או למחוק.
 5. Save שומר PNG לגלריה (`Pictures/AI Falling Sand`).
 
