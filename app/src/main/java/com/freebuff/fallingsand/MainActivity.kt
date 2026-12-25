@@ -33,7 +33,6 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        hideSystemBars()
 
         val root = FrameLayout(this)
         root.setBackgroundColor(Color.parseColor("#09090b"))
@@ -114,6 +113,7 @@ class MainActivity : Activity() {
             )
         )
         setContentView(root)
+        hideSystemBars()
         webView.loadUrl("file:///android_asset/engine/index.html")
     }
 
@@ -125,10 +125,14 @@ class MainActivity : Activity() {
     @Suppress("DEPRECATION")
     private fun hideSystemBars() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            window.setDecorFitsSystemWindows(false)
-            window.insetsController?.hide(WindowInsets.Type.systemBars())
-            window.insetsController?.systemBarsBehavior =
-                android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            try {
+                window.setDecorFitsSystemWindows(false)
+                val controller = window.decorView.windowInsetsController ?: return
+                controller.hide(WindowInsets.Type.systemBars())
+                controller.systemBarsBehavior =
+                    android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            } catch (_: Exception) {
+            }
         } else {
             window.decorView.systemUiVisibility = (
                 View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
