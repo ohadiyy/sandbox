@@ -60,10 +60,10 @@ jobs:
             keytool -genkeypair -v -keystore signing/release.keystore -alias sandbox -keyalg RSA -keysize 2048 -validity 10000 \
               -storepass "${KEYSTORE_PASSWORD:-sandbox12345}" -keypass "${KEY_PASSWORD:-sandbox12345}" \
               -dname "CN=AI Falling Sand Sandbox, OU=Freebuff, O=Sandbox, L=Local, ST=Local, C=IL"
-            echo "KEYSTORE_PASSWORD=${KEYSTORE_PASSWORD:-sandbox12345}" >> "$GITHUB_ENV"
-            echo "KEY_ALIAS=${KEY_ALIAS:-sandbox}" >> "$GITHUB_ENV"
-            echo "KEY_PASSWORD=${KEY_PASSWORD:-sandbox12345}" >> "$GITHUB_ENV"
           fi
+          echo "KEYSTORE_PASSWORD=${KEYSTORE_PASSWORD:-sandbox12345}" >> "$GITHUB_ENV"
+          echo "KEY_ALIAS=${KEY_ALIAS:-sandbox}" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=${KEY_PASSWORD:-sandbox12345}" >> "$GITHUB_ENV"
           echo "KEYSTORE_FILE=$GITHUB_WORKSPACE/signing/release.keystore" >> "$GITHUB_ENV"
           chmod +x gradlew || true
 
