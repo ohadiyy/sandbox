@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src data: blob:; connect-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none';">
+<title>AI Falling Sand Sandbox</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="frame">
+  <aside id="leftPanel" aria-label="כלים">
+    <button class="lpBtn" id="btnClear" title="נקה לוח"><span class="lpIcon">🗑</span><span class="lpLabel">Clear</span></button>
+    <button class="lpBtn" id="btnErase" title="מחק"><span class="lpIcon">🧽</span><span class="lpLabel">Erase</span></button>
+    <button class="lpBtn" id="btnBrush" title="גודל מברשת"><span class="lpIcon">⭕</span><span class="lpLabel">Brush</span></button>
+    <button class="lpBtn" id="btnPause" title="הקפא / הפעל"><span class="lpIcon" id="pauseIcon">⏸</span><span class="lpLabel" id="pauseLabel">Pause</span></button>
+    <button class="lpBtn" id="btnSave" title="שמור תמונה"><span class="lpIcon">💾</span><span class="lpLabel">Save</span></button>
+    <button class="lpBtn" id="btnSettings" title="הגדרות"><span class="lpIcon">⚙</span><span class="lpLabel">Settings</span></button>
+    <div id="brushPop" class="pop hidden">
+      <div class="popTitle">Brush Size</div>
+      <input type="range" id="brushRange" min="1" max="24" value="4">
+      <div class="popVal"><span id="brushVal">4</span> תאים</div>
+    </div>
+  </aside>
+
+  <main id="stage">
+    <canvas id="board" dir="ltr"></canvas>
+    <div id="hud">
+      <span id="hudElement">Sand</span>
+      <span class="hudSep">·</span>
+      <span id="hudBrush">4</span>
+      <span class="hudSep">·</span>
+      <span id="hudFps">60 FPS</span>
+    </div>
+    <div id="creationBar" class="hidden">
+      <span id="creationName" class="cbName"></span>
+      <button class="btn sm" id="cbEdit">ערוך קוד</button>
+      <button class="btn sm" id="cbImprove">שפר עם AI</button>
+      <button class="btn sm" id="cbDuplicate">שכפל</button>
+      <button class="btn sm danger" id="cbDelete">מחק</button>
+    </div>
+    <div id="brokenBanner" class="hidden">
+      <div class="bbText">
+        <strong>האלמנט הושהה</strong>
+        <span id="brokenMsg"></span>
+      </div>
+      <div class="bbActions">
+        <button class="btn sm primary" id="bbRepair">תקן עם AI</button>
+        <button class="btn sm" id="bbDismiss">הסר הודעה</button>
+      </div>
+    </div>
+    <div id="toast" class="hidden"></div>
+  </main>
+</div>
+
+<footer id="bottomBar">
+  <div id="catRow"></div>
+  <div id="elRow"></div>
+</footer>
+
+<div id="modalRoot"></div>
+
+<script src="elements.js"></script>
+<script src="engine.js"></script>
+<script src="sandbox.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
