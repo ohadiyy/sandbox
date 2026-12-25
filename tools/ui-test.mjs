@@ -165,7 +165,14 @@ function findFirstCell(id) {
 }
 
 /* ---------- run init (rAF -> init) ---------- */
+// Wait until the document finished loading so DOMContentLoaded listeners fire
+// (jsdom versions differ in when readyState becomes interactive).
+await sleep(25);
+for (let i = 0; i < 3 && rafQueue.length === 0; i++) {
+  await sleep(15);
+}
 pump(16);
+pump(33);
 
 console.log('\n[UI 1] Layout and toolbar');
 test('init creates a simulation and the full toolbar', () => {
