@@ -26,32 +26,16 @@ jobs:
           curl -fsSL -A 'Mozilla/5.0' --retry 3 -o /tmp/src.tgz "$DL"
           ls -la /tmp/src.tgz
           mkdir -p /tmp/src
-          tar -xzf /tmp/src.tgz -C /tmp/src
+          tar -xzf /tmp/src.tgz -C /tmp/src --exclude='./.github'
           ls -la /tmp/src
       - name: Import files and push
-        continue-on-error: true
         run: |
-          {
-            set -x
-            cp -a /tmp/src/. ./
-            chmod +x gradlew
-            rm -f .github/workflows/bootstrap.yml
-            git config user.name 'sandbox-bootstrap'
-            git config user.email 'sandbox-bootstrap@users.noreply.github.com'
-            git add -A
-            git status --short | head -60
-            git commit -m 'Import AI Falling Sand Sandbox'
-            echo "commit_rc=$?"
-            git remote -v
-            git push origin HEAD:main
-            echo "push_rc=$?"
-            git log --oneline -3
-          } > /tmp/diag.txt 2>&1
-          cat /tmp/diag.txt | tail -40
-      - name: Upload diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: bootstrap-diag
-          path: /tmp/diag.txt
-          if-no-files-found: warn
+          set -euo pipefail
+          cp -a /tmp/src/. ./
+          chmod +x gradlew
+          git config user.name 'sandbox-bootstrap'
+          git config user.email 'sandbox-bootstrap@users.noreply.github.com'
+          git add -A
+          git status --short | head -60
+          git commit -m 'Import AI Falling Sand Sandbox (Kotlin shell + sandboxed JS engine + tests)'
+          git push origin HEAD:main
