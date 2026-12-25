@@ -25,7 +25,16 @@ jobs:
       - name: Install jsdom for UI tests
         run: npm install --no-save --no-audit --no-fund jsdom
       - name: Run UI integration tests
-        run: node tools/ui-test.mjs
+        run: |
+          set -o pipefail
+          node tools/ui-test.mjs 2>&1 | tee ui-test.log
+      - name: Upload UI test log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-test-log
+          path: ui-test.log
+          if-no-files-found: warn
 
   build:
     name: Build release APK
