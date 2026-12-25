@@ -399,6 +399,14 @@ test('dry-run rejects too-long stepCode', () => {
   assert.throws(() => Sandbox.normalizeCandidate({ name: 'Long', baseColor: '#fff', stepCode: 'a'.repeat(9000) }));
 });
 
+test('app CSP allows compiling custom cell code with new Function', () => {
+  const html = fs.readFileSync(path.join(engineDir, 'index.html'), 'utf8');
+  const m = html.match(/http-equiv="Content-Security-Policy"[\s\S]*?content="([^"]+)"/i);
+  assert(m, 'CSP meta tag not found');
+  const scriptSrc = (m[1].match(/script-src([^;]*)/i) || [])[1] || '';
+  assert(/'unsafe-eval'/.test(scriptSrc), 'script-src must include unsafe-eval: ' + scriptSrc);
+});
+
 console.log('\n[7] Sandbox: icon and metadata sanitizing');
 test('iconSvg sanitizer removes scripts, event handlers, foreignObject', () => {
   const bad = `<svg viewBox="0 0 24 24" onload="alert(1)"><script>alert(2)</script><foreignObject><div>x</div></foreignObject><path d="M0 0" onclick="evil()" fill="red"/><a href="javascript:alert(3)">x</a></svg>`;
