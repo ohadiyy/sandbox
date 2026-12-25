@@ -30,7 +30,6 @@ jobs:
           RUN_ID=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')
           echo "Using build run: $RUN_ID"
           gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern "AI-Falling-Sand-Sandbox-*" -D dist
-          find dist -name "*.apk" | head -5
           APK=$(find dist -name "*.apk" | head -1)
           test -n "$APK"
           cp "$APK" dist/AI-Falling-Sand-Sandbox.apk
@@ -54,36 +53,28 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
             set -x
-            adb devices
+            adb devices > shots/devices.txt 2>&1 || true
             adb shell settings put global hide_error_dialogs 1 || true
-            adb install -r dist/AI-Falling-Sand-Sandbox.apk
+            adb shell settings put global window_animation_scale 0 || true
+            adb shell settings put global transition_animation_scale 0 || true
+            adb shell settings put global animator_duration_scale 0 || true
+            adb shell svc power stayon true || true
+            adb install -r dist/AI-Falling-Sand-Sandbox.apk || true
             adb shell input keyevent KEYCODE_WAKEUP || true
             adb shell wm dismiss-keyguard || true
-            sleep 20
-
-            adb shell am start -W -n com.freebuff.fallingsand/.MainActivity | tee shots/am-start.txt
-            for i in $(seq 1 20); do
-              FOCUS=$(adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" || true)
-              echo "$FOCUS"
-              echo "$FOCUS" | grep -q "com.freebuff.fallingsand" && break
-              sleep 3
-              adb shell am start -n com.freebuff.fallingsand/.MainActivity || true
-            done
-            adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" | tee shots/focus.txt || true
-            sleep 12
-            adb exec-out screencap -p > shots/01-start.png
-            ls -la shots
-
-            # Draw sand with finger strokes on the canvas
-            adb shell input swipe 300 700 800 850 700
-            adb shell input swipe 800 850 350 1000 700
-            adb shell input swipe 350 1000 750 1150 700
-            adb shell input swipe 500 500 520 520 300
-            sleep 3
-            adb exec-out screencap -p > shots/02-sand.png
-            ls -la shots
-
-            adb logcat -d -t 800 > shots/logcat.txt || true
+            sleep 15
+            adb shell am start -W -n com.freebuff.fallingsand/.MainActivity > shots/am-start.txt 2>&1 || true
+            sleep 30
+            adb shell dumpsys window > shots/windows.txt 2>&1 || true
+            adb shell dumpsys activity activities > shots/activities.txt 2>&1 || true
+            adb exec-out screencap -p > shots/01-start.png || true
+            adb shell input swipe 300 700 800 850 700 || true
+            adb shell input swipe 800 850 350 1000 700 || true
+            adb shell input swipe 350 1000 750 1150 700 || true
+            adb shell input swipe 500 500 520 520 300 || true
+            sleep 4
+            adb exec-out screencap -p > shots/02-sand.png || true
+            adb logcat -d -t 1500 > shots/logcat.txt 2>&1 || true
             ls -la shots
 
       - name: Upload screenshots
