@@ -2,9 +2,36 @@ name: Sync files (one-shot)
 on:
   workflow_dispatch:
     inputs:
-      payload:
-        description: 'base64 tar.gz payload'
-        required: true
+      p1:
+        description: 'chunk 1'
+        required: false
+      p2:
+        description: 'chunk 2'
+        required: false
+      p3:
+        description: 'chunk 3'
+        required: false
+      p4:
+        description: 'chunk 4'
+        required: false
+      p5:
+        description: 'chunk 5'
+        required: false
+      p6:
+        description: 'chunk 6'
+        required: false
+      p7:
+        description: 'chunk 7'
+        required: false
+      p8:
+        description: 'chunk 8'
+        required: false
+      p9:
+        description: 'chunk 9'
+        required: false
+      p10:
+        description: 'chunk 10'
+        required: false
 jobs:
   sync:
     runs-on: ubuntu-latest
@@ -16,10 +43,19 @@ jobs:
           ref: main
       - name: Apply payload
         env:
-          PAYLOAD: ${{ github.event.inputs.payload }}
+          P1: ${{ github.event.inputs.p1 }}
+          P2: ${{ github.event.inputs.p2 }}
+          P3: ${{ github.event.inputs.p3 }}
+          P4: ${{ github.event.inputs.p4 }}
+          P5: ${{ github.event.inputs.p5 }}
+          P6: ${{ github.event.inputs.p6 }}
+          P7: ${{ github.event.inputs.p7 }}
+          P8: ${{ github.event.inputs.p8 }}
+          P9: ${{ github.event.inputs.p9 }}
+          P10: ${{ github.event.inputs.p10 }}
         run: |
           set -e
-          printf '%s' "$PAYLOAD" | base64 -d > /tmp/payload.tgz
+          printf '%s' "$P1$P2$P3$P4$P5$P6$P7$P8$P9$P10" | base64 -d > /tmp/payload.tgz
           tar -xzf /tmp/payload.tgz -C .
           git status --short
           git config user.name "Freebuff"
