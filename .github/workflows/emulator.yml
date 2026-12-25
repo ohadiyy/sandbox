@@ -47,7 +47,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
-          target: google_apis
+          target: default
           arch: x86_64
           profile: pixel_6
           disable-animations: true
@@ -55,9 +55,22 @@ jobs:
           script: |
             set -x
             adb devices
+            adb shell settings put global hide_error_dialogs 1 || true
             adb install -r dist/AI-Falling-Sand-Sandbox.apk
-            adb shell am start -W -n com.freebuff.fallingsand/.MainActivity
-            sleep 15
+            adb shell input keyevent KEYCODE_WAKEUP || true
+            adb shell wm dismiss-keyguard || true
+            sleep 20
+
+            adb shell am start -W -n com.freebuff.fallingsand/.MainActivity | tee shots/am-start.txt
+            for i in $(seq 1 20); do
+              FOCUS=$(adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" || true)
+              echo "$FOCUS"
+              echo "$FOCUS" | grep -q "com.freebuff.fallingsand" && break
+              sleep 3
+              adb shell am start -n com.freebuff.fallingsand/.MainActivity || true
+            done
+            adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" | tee shots/focus.txt || true
+            sleep 12
             adb exec-out screencap -p > shots/01-start.png
             ls -la shots
 
@@ -70,7 +83,7 @@ jobs:
             adb exec-out screencap -p > shots/02-sand.png
             ls -la shots
 
-            adb logcat -d -t 400 > shots/logcat.txt || true
+            adb logcat -d -t 800 > shots/logcat.txt || true
             ls -la shots
 
       - name: Upload screenshots
