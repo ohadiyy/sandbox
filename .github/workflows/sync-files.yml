@@ -21,9 +21,10 @@ jobs:
           set -e
           printf '%s' "$PAYLOAD" | base64 -d > /tmp/payload.tgz
           tar -xzf /tmp/payload.tgz -C .
-          rm -f .github/workflows/sync-files.yml
+          git status --short
           git config user.name "Freebuff"
           git config user.email "noreply@freebuff.com"
           git add -A
+          if git diff --cached --quiet; then echo "no changes"; exit 0; fi
           git commit -m "AI: streaming, background creation, health check, NVIDIA Nemotron default"
           git push origin HEAD:main
