@@ -1,0 +1,92 @@
+name: Build Sandbox APK
+
+on:
+  push:
+    branches: [ main ]
+    paths-ignore:
+      - '**.md'
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  js-tests:
+    name: Engine and sandbox tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Run independent JS tests
+        run: node tools/test.mjs
+      - name: Install jsdom for UI tests
+        run: npm install --no-save --no-audit --no-fund jsdom
+      - name: Run UI integration tests
+        run: node tools/ui-test.mjs
+
+  build:
+    name: Build release APK
+    needs: js-tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -e
+          mkdir -p signing
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > signing/release.keystore
+            echo "Using fixed signing keystore from repository secrets."
+          else
+            echo "::warning::KEYSTORE_BASE64 secret is not set. Generating a throwaway keystore. This APK signature is NOT stable and will change on the next build."
+            keytool -genkeypair -v -keystore signing/release.keystore -alias sandbox -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "${KEYSTORE_PASSWORD:-sandbox12345}" -keypass "${KEY_PASSWORD:-sandbox12345}" \
+              -dname "CN=AI Falling Sand Sandbox, OU=Freebuff, O=Sandbox, L=Local, ST=Local, C=IL"
+            echo "KEYSTORE_PASSWORD=${KEYSTORE_PASSWORD:-sandbox12345}" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=${KEY_ALIAS:-sandbox}" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=${KEY_PASSWORD:-sandbox12345}" >> "$GITHUB_ENV"
+          fi
+          echo "KEYSTORE_FILE=$GITHUB_WORKSPACE/signing/release.keystore" >> "$GITHUB_ENV"
+          chmod +x gradlew || true
+
+      - name: Build release APK
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Collect APK
+        run: |
+          set -e
+          mkdir -p dist
+          find app/build/outputs/apk/release -name "*.apk" -exec cp {} dist/AI-Falling-Sand-Sandbox.apk \;
+          ls -la dist
+          sha256sum dist/AI-Falling-Sand-Sandbox.apk | tee dist/AI-Falling-Sand-Sandbox.apk.sha256
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AI-Falling-Sand-Sandbox-${{ github.run_number }}
+          path: dist/AI-Falling-Sand-Sandbox.apk
+          if-no-files-found: error
+
+      - name: Upload checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: checksum-${{ github.run_number }}
+          path: dist/AI-Falling-Sand-Sandbox.apk.sha256
